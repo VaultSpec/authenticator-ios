@@ -4,7 +4,7 @@ import SwiftUI
 /// SwiftUI copies a Section's modifiers onto each of its rows, so a sheet or dialog attached to the
 /// section is presented several times at once, and UIKit then dismisses Settings.
 enum CloudSheet: String, Identifiable {
-    case signIn, enable, restore, connect, delete
+    case signIn, enable, restore, connect, delete, approverCode
     var id: String { rawValue }
 }
 
@@ -15,6 +15,7 @@ struct CloudBackupSection: View {
     @Environment(CloudStore.self) private var cloud
     @Environment(VaultStore.self) private var vault
     @State private var error: String?
+    @State private var approverWorking = false
 
     var body: some View {
         Section {
@@ -45,6 +46,19 @@ struct CloudBackupSection: View {
                     }
                 }
 
+                if ApprovalStore.isAvailable {
+                    Toggle(isOn: Binding(
+                        get: { cloud.approvals.isEnabled },
+                        set: { on in setApproving(on) }
+                    )) {
+                        HStack {
+                            Label("Approve Sign-ins on This Device", systemImage: "checkmark.shield")
+                            if approverWorking { Spacer(); ProgressView() }
+                        }
+                    }
+                    .disabled(approverWorking)
+                }
+
                 Button("Connect a Device", systemImage: "qrcode") { sheet = .connect }
                 Button("Restore from Cloud", systemImage: "arrow.down.circle") { sheet = .restore }
                 Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right") { confirmingSignOut = true }
@@ -63,6 +77,7 @@ struct CloudBackupSection: View {
         } footer: {
             Text(cloud.isSignedIn
                 ? "Backups are encrypted with your vault password before they leave this device, so VaultSpec can't read them. The newest 3 are kept."
+                    + (ApprovalStore.isAvailable ? " With Approve Sign-ins on, signing in to VaultSpec Pass asks this device to confirm instead of asking for a code." : "")
                 : "Keep an encrypted backup in a VaultSpec account and restore it on a new iPhone, iPad, Mac or Android phone.")
         }
     }
@@ -74,6 +89,7 @@ struct CloudBackupSection: View {
         case .enable: EnableCloudBackupView()
         case .restore: CloudRestoreView(mode: .merge)
         case .connect: ShowPairingCodeView()
+        case .approverCode: ApproverCodeView()
         case .delete:
             PasswordPromptView(
                 title: "Delete Cloud Account",
@@ -83,6 +99,26 @@ struct CloudBackupSection: View {
                 role: .destructive
             ) { password in
                 try await cloud.deleteAccount(password: password)
+            }
+        }
+    }
+
+    private func setApproving(_ on: Bool) {
+        error = nil
+        if on, !ApprovalStore.canConfirmOwner {
+            error = "Set a passcode on this device to approve sign-ins."
+            return
+        }
+        approverWorking = true
+        Task {
+            defer { approverWorking = false }
+            guard on else { await cloud.approvals.disable(); return }
+            do {
+                try await cloud.approvals.enable()
+            } catch let failure as CloudAPI.Failure where failure.code == "code_required" {
+                sheet = .approverCode
+            } catch {
+                self.error = error.localizedDescription
             }
         }
     }
@@ -243,6 +279,71 @@ struct PasswordPromptView: View {
                 self.error = error.localizedDescription
             }
             working = false
+        }
+    }
+}
+
+/// Two-step sign-in is on: approving sign-ins here needs an authenticator or recovery code first.
+private struct ApproverCodeView: View {
+    @Environment(CloudStore.self) private var cloud
+    @Environment(\.dismiss) private var dismiss
+    @State private var code = ""
+    @State private var working = false
+    @State private var error: String?
+
+    private var trimmed: String { code.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("123456 or xxxxx-xxxxx", text: $code)
+                        .textContentType(.oneTimeCode)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .font(.body.monospaced())
+                        .onSubmit(run)
+                } footer: {
+                    Text("Your account has two-step sign-in on. Enter the 6-digit code from your authenticator app, or one of your recovery codes.")
+                }
+                Section {
+                    Button(action: run) {
+                        HStack {
+                            Text("Turn On")
+                            Spacer()
+                            if working { ProgressView() }
+                        }
+                    }
+                    .disabled(trimmed.isEmpty || working)
+                }
+                if let error {
+                    Section { Text(error).foregroundStyle(.red) }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background { Backdrop() }
+            .navigationTitle("Approve Sign-ins")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func run() {
+        guard !trimmed.isEmpty, !working else { return }
+        working = true
+        error = nil
+        Task {
+            defer { working = false }
+            do {
+                try await cloud.approvals.enable(code: trimmed)
+                dismiss()
+            } catch {
+                self.error = error.localizedDescription
+            }
         }
     }
 }

@@ -26,6 +26,8 @@ final class CloudStore {
     }
 
     private let api: CloudAPI
+    /// Approving sign-ins to VaultSpec Pass from this device, with the same account.
+    let approvals: ApprovalStore
     private(set) var email: String?
     private(set) var isEnabled: Bool
     private(set) var lastBackupAt: Date?
@@ -46,6 +48,7 @@ final class CloudStore {
     init(api: CloudAPI = CloudAPI(), defaults: UserDefaults = .standard) {
         self.api = api
         self.defaults = defaults
+        approvals = ApprovalStore(api: api)
         isEnabled = defaults.bool(forKey: Self.enabledFlag) && Keychain.read(.cloudKey) != nil
         isPending = defaults.bool(forKey: Self.pendingFlag)
         lastBackupAt = defaults.object(forKey: Self.lastBackupKey) as? Date
@@ -73,12 +76,14 @@ final class CloudStore {
 
     func signOut() async {
         disable()
+        await approvals.disable()
         await api.signOut()
         email = nil
     }
 
     func deleteAccount(password: String) async throws {
         try await api.deleteAccount(password: password)
+        approvals.clearLocal()
         disable()
         email = nil
     }

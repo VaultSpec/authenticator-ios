@@ -66,17 +66,23 @@ actor CloudAPI {
         _ = try await send("POST", "/v1/auth/register", body: ["email": email, "password": password])
     }
 
-    /// Sign-in step 1: checks the password and emails a code.
+    /// Tells Cloud which app is signing in.
+    private static let app = "authenticator"
+
+    /// Sign-in step 1: checks the password and emails a code. Authenticator always signs in with an
+    /// emailed code, even with two-step sign-in on: the authenticator codes may live in this very
+    /// app, so asking for one could lock the user out.
     func requestCode(email: String, password: String) async throws {
-        _ = try await send("POST", "/v1/auth/login", body: ["email": email, "password": password])
+        _ = try await send("POST", "/v1/auth/login", body: ["email": email, "password": password, "app": Self.app])
     }
 
-    /// Sign-in step 2: exchanges the password and the emailed code for a session.
+    /// Sign-in step 2: exchanges the password and the emailed code for a session. The session only
+    /// works for Authenticator's own features (backups, Scan & Connect, approving sign-ins).
     @discardableResult
     func verify(email: String, password: String, code: String) async throws -> Session {
         struct Response: Decodable { let email: String?; let accessToken: String; let refreshToken: String }
         let data = try await send("POST", "/v1/auth/login/verify", body: [
-            "email": email, "password": password, "code": code,
+            "email": email, "password": password, "code": code, "app": Self.app,
         ])
         let response = try decode(Response.self, data)
         let session = Session(email: response.email ?? email, accessToken: response.accessToken, refreshToken: response.refreshToken)
@@ -153,6 +159,59 @@ actor CloudAPI {
         return response.payload
     }
 
+    // MARK: Approving sign-ins
+
+    nonisolated struct Approver: Decodable, Sendable {
+        let id: String
+        let secret: String
+    }
+
+    /// A sign-in waiting for this device's answer: the person signing in sees one of `choices`.
+    nonisolated struct SignInRequest: Decodable, Sendable, Identifiable, Equatable {
+        let id: String
+        let choices: [Int]
+        let app: String
+        let createdAt: String
+        let expiresAt: String
+    }
+
+    nonisolated struct Decision: Decodable, Sendable {
+        /// "approved" or "denied"; `reason` is "wrong_number" when the wrong number was picked.
+        let status: String
+        let reason: String?
+    }
+
+    /// Adds this device as an approver for sign-ins to VaultSpec Pass. `code` (an authenticator or
+    /// recovery code) is needed when the account has two-step sign-in on: the error is "code_required".
+    func enrollApprover(platform: String, pushToken: String?, code: String?) async throws -> Approver {
+        var body = ["platform": platform]
+        if let pushToken { body["pushToken"] = pushToken }
+        if let code, !code.isEmpty { body["code"] = code }
+        return try decode(Approver.self, try await authorized("POST", "/v1/approvers", body: body))
+    }
+
+    func updateApprover(secret: String, platform: String, pushToken: String?) async throws {
+        var body = ["secret": secret, "platform": platform]
+        if let pushToken { body["pushToken"] = pushToken }
+        _ = try await authorized("PUT", "/v1/approvers/self", body: body)
+    }
+
+    func removeApprover(secret: String) async throws {
+        _ = try await authorized("POST", "/v1/approvers/self/remove", body: ["secret": secret])
+    }
+
+    func pendingApproval(secret: String) async throws -> SignInRequest? {
+        struct Response: Decodable { let request: SignInRequest? }
+        return try decode(Response.self, try await authorized("POST", "/v1/approvals/pending", body: ["secret": secret])).request
+    }
+
+    /// Approves with the picked `number` (a wrong one denies), or denies when it's nil.
+    func decideApproval(secret: String, id: String, number: Int?) async throws -> Decision {
+        struct Body: Encodable { let secret: String; let decision: String; let number: Int? }
+        let json = try JSONEncoder().encode(Body(secret: secret, decision: number == nil ? "deny" : "approve", number: number))
+        return try decode(Decision.self, try await authorized("POST", "/v1/approvals/\(id)", json: json))
+    }
+
     // MARK: Transport
 
     private func store(_ session: Session?) {
@@ -166,12 +225,16 @@ actor CloudAPI {
 
     /// Sends with the access token, refreshing it once if the server says it expired.
     private func authorized(_ method: String, _ path: String, body: [String: String]? = nil) async throws -> Data {
+        try await authorized(method, path, json: try body.map { try JSONEncoder().encode($0) })
+    }
+
+    private func authorized(_ method: String, _ path: String, json: Data?) async throws -> Data {
         guard let current = session else { throw Failure.signedOut }
         do {
-            return try await send(method, path, body: body, token: current.accessToken)
+            return try await send(method, path, json: json, token: current.accessToken)
         } catch let failure as Failure where failure.code == "unauthorized" {
             let refreshed = try await refresh(current)
-            return try await send(method, path, body: body, token: refreshed.accessToken)
+            return try await send(method, path, json: json, token: refreshed.accessToken)
         }
     }
 
@@ -191,13 +254,17 @@ actor CloudAPI {
     }
 
     private func send(_ method: String, _ path: String, body: [String: String]? = nil, token: String? = nil) async throws -> Data {
+        try await send(method, path, json: try body.map { try JSONEncoder().encode($0) }, token: token)
+    }
+
+    private func send(_ method: String, _ path: String, json: Data?, token: String?) async throws -> Data {
         var request = URLRequest(url: baseURL.appending(path: path))
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        if let body {
+        if let json {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONEncoder().encode(body)
+            request.httpBody = json
         }
 
         let data: Data
