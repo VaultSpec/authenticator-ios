@@ -3,7 +3,8 @@ import SwiftUI
 /// "Sign in to <app>?" with three numbers. Picking the number the other device shows (after Face ID,
 /// Touch ID or the passcode) approves the sign-in; any other number, or Deny, turns it down.
 struct ApproveSignInView: View {
-    let request: CloudAPI.SignInRequest
+    let pending: ApprovalStore.Pending
+    private var request: CloudAPI.SignInRequest { pending.request }
     @Environment(CloudStore.self) private var cloud
     @Environment(\.dismiss) private var dismiss
     @State private var outcome: ApprovalStore.Outcome?
@@ -38,7 +39,7 @@ struct ApproveSignInView: View {
     @ViewBuilder
     private func ask(secondsLeft: Int) -> some View {
         message(symbol: "checkmark.shield", tint: .accentColor, title: "Sign in to \(request.app)?",
-                text: "Tap the number shown on the screen you're signing in on. If you aren't signing in, tap Deny.")
+                text: "\(pending.label)\n\nTap the number shown on the screen you're signing in on. If you aren't signing in, tap Deny.")
         HStack(spacing: 14) {
             ForEach(request.choices, id: \.self) { number in
                 Button { answer(number) } label: {
@@ -98,7 +99,7 @@ struct ApproveSignInView: View {
 
     private func closeButton(_ title: String) -> some View {
         Button {
-            cloud.approvals.dismiss(request)
+            cloud.approvals.dismiss(pending)
             dismiss()
         } label: {
             Text(title).fontWeight(.semibold).frame(maxWidth: .infinity).padding(.vertical, 8)
@@ -117,7 +118,7 @@ struct ApproveSignInView: View {
             working = true
             defer { working = false }
             do {
-                let result = try await cloud.approvals.answer(request, number: number)
+                let result = try await cloud.approvals.answer(pending, number: number)
                 outcome = result
             } catch {
                 self.error = error.localizedDescription

@@ -35,7 +35,7 @@ struct RootView: View {
     @State private var awaySince: Date?
     @State private var autoLock: Task<Void, Never>?
     /// The sign-in request on screen; it stays after answering so the outcome can be read.
-    @State private var approving: CloudAPI.SignInRequest?
+    @State private var approving: ApprovalStore.Pending?
 
     var body: some View {
         ZStack {
@@ -53,17 +53,24 @@ struct RootView: View {
         }
         // A sign-in to approve covers everything, the lock screen included: answering needs no vault
         .fullScreenCover(item: $approving) { request in
-            ApproveSignInView(request: request)
+            ApproveSignInView(pending: request)
         }
         .onChange(of: cloud.approvals.pending) { _, request in
             if let request, approving == nil { approving = request }
+        }
+        // How setting up approvals from a scanned VaultSpec Pass code went
+        .alert(cloud.approvals.notice ?? "", isPresented: Binding(
+            get: { cloud.approvals.notice != nil },
+            set: { if !$0 { cloud.approvals.notice = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
         }
         .animation(.smooth(duration: 0.35), value: vault.state)
         .animation(.easeInOut(duration: 0.2), value: scenePhase)
         .onChange(of: scenePhase) { _, phase in
             handleAutoLock(phase)
             // Look for a sign-in waiting on this device whenever the app comes to the front
-            if phase == .active, cloud.approvals.isEnabled { Task { await cloud.approvals.refresh() } }
+            if phase == .active, cloud.approvals.hasApprovers { Task { await cloud.approvals.refresh() } }
         }
         // Automatic cloud backup after every change, and a retry of a failed one on unlock
         .onChange(of: vault.revision) {

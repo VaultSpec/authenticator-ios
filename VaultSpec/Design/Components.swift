@@ -28,7 +28,22 @@ struct ServiceMonogram: View {
     var size: CGFloat = 46
 
     var body: some View {
+        if name.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(OTPAuthURI.passIssuer) == .orderedSame {
+            // VaultSpec Pass's own codes get its logo
+            Image("PassLogo")
+                .resizable()
+                .scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(.rect(cornerRadius: size * 0.3, style: .continuous))
+                .accessibilityHidden(true)
+        } else {
+            monogram
+        }
+    }
+
+    private var monogram: some View {
         let hue = Double(abs(name.lowercased().hashValueStable) % 360) / 360
+        return
         RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
             .fill(
                 LinearGradient(

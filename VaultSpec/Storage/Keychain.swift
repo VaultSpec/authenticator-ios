@@ -13,8 +13,8 @@ nonisolated enum Keychain {
         case cloudSession = "cloud.session"
         /// The key cloud backups are encrypted with (derived from the vault password) and its salt.
         case cloudKey = "cloud.backup-key"
-        /// Identifies this device to VaultSpec Cloud while it approves sign-ins.
-        case approverSecret = "cloud.approver-secret"
+        /// Codes that approve VaultSpec Pass sign-ins: Cloud's secret for each. Never leaves the device.
+        case approvers = "cloud.approvers"
     }
 
     enum KeychainError: LocalizedError {

@@ -14,6 +14,20 @@ nonisolated enum OTPAuthURI {
         }
     }
 
+    /// The query parameter VaultSpec Pass's setup QR uses for its one-time approval token.
+    static let approveParameter = "vsapprove"
+
+    /// VaultSpec Pass's own codes, shown with its logo.
+    static let passIssuer = "VaultSpec Pass"
+
+    /// The one-time `vsapprove` token in VaultSpec Pass's setup QR, if any. It sets this device up to
+    /// approve sign-ins and is never stored with the code: `parse` ignores it.
+    static func approveToken(in string: String) -> String? {
+        URLComponents(string: string.trimmingCharacters(in: .whitespacesAndNewlines))?
+            .queryItems?.first { $0.name.lowercased() == approveParameter }?.value
+            .flatMap { $0.isEmpty ? nil : $0 }
+    }
+
     static func parse(_ string: String) throws -> Account {
         guard let components = URLComponents(string: string.trimmingCharacters(in: .whitespacesAndNewlines)),
               components.scheme?.lowercased() == "otpauth",

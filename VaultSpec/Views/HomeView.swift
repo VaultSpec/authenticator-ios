@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 /// The unlocked vault: search, category filter and a list of glass account cards.
 struct HomeView: View {
     @Environment(VaultStore.self) private var vault
+    @Environment(CloudStore.self) private var cloud
     @Environment(AppSettings.self) private var settings
     @State private var search = ""
     @State private var category = Account.defaultCategory
@@ -106,7 +107,12 @@ struct HomeView: View {
                 titleVisibility: .visible
             ) {
                 Button("Delete", role: .destructive) {
-                    if let pendingDelete { try? vault.delete(pendingDelete) }
+                    if let pendingDelete {
+                        try? vault.delete(pendingDelete)
+                        // A code that approved VaultSpec Pass sign-ins stops doing so
+                        let approvals = cloud.approvals
+                        Task { await approvals.remove(pendingDelete) }
+                    }
                     pendingDelete = nil
                 }
             } message: {

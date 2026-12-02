@@ -78,6 +78,15 @@ struct OTPAuthURITests {
         #expect(account.period == 30)
     }
 
+    @Test func readsPassApprovalTokenWithoutKeepingIt() throws {
+        let link = "otpauth://totp/VaultSpec%20Pass:alex%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=VaultSpec%20Pass&vsapprove=abc123def456ghi789"
+        #expect(OTPAuthURI.approveToken(in: link) == "abc123def456ghi789")
+        let account = try OTPAuthURI.parse(link)
+        #expect(account.issuer == OTPAuthURI.passIssuer)
+        #expect(account.name == "alex@example.com")
+        #expect(OTPAuthURI.approveToken(in: "otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP") == nil)
+    }
+
     @Test func rejectsHOTPAndMissingSecret() {
         #expect(throws: OTPAuthURI.ParseError.notTOTP) { try OTPAuthURI.parse("otpauth://hotp/x?secret=JBSWY3DP&counter=1") }
         #expect(throws: OTPAuthURI.ParseError.missingSecret) { try OTPAuthURI.parse("otpauth://totp/x?issuer=X") }

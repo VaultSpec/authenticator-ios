@@ -76,14 +76,12 @@ final class CloudStore {
 
     func signOut() async {
         disable()
-        await approvals.disable()
         await api.signOut()
         email = nil
     }
 
     func deleteAccount(password: String) async throws {
         try await api.deleteAccount(password: password)
-        approvals.clearLocal()
         disable()
         email = nil
     }

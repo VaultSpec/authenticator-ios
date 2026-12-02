@@ -3,6 +3,7 @@ import SwiftUI
 /// Add an account by scanning its QR code, pasting an otpauth link, or typing the setup key.
 struct AddAccountView: View {
     @Environment(VaultStore.self) private var vault
+    @Environment(CloudStore.self) private var cloud
     @Environment(AppSettings.self) private var settings
     @Environment(\.dismiss) private var dismiss
 
@@ -187,6 +188,11 @@ struct AddAccountView: View {
             var account = try OTPAuthURI.parse(link)
             account.category = category
             try vault.add(account)
+            // The code is saved either way; approving VaultSpec Pass sign-ins is set up on top when possible
+            if let token = OTPAuthURI.approveToken(in: link) {
+                let approvals = cloud.approvals
+                Task { await approvals.claim(token: token, for: account) }
+            }
             dismiss()
         } catch {
             self.error = error.localizedDescription

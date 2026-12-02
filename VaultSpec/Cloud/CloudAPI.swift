@@ -181,35 +181,36 @@ actor CloudAPI {
         let reason: String?
     }
 
-    /// Adds this device as an approver for sign-ins to VaultSpec Pass. `code` (an authenticator or
-    /// recovery code) is needed when the account has two-step sign-in on: the error is "code_required".
-    func enrollApprover(platform: String, pushToken: String?, code: String?) async throws -> Approver {
-        var body = ["platform": platform]
+    /// Claims the `vsapprove` token from VaultSpec Pass's authenticator setup QR, making this device an
+    /// approver for that account. Needs the session of the same account: "wrong_account" otherwise,
+    /// "claim_expired" once the setup window has passed. The other approver calls carry only the
+    /// returned secret, no session.
+    func claimApprover(token: String, platform: String, pushToken: String?) async throws -> Approver {
+        var body = ["token": token, "platform": platform]
         if let pushToken { body["pushToken"] = pushToken }
-        if let code, !code.isEmpty { body["code"] = code }
-        return try decode(Approver.self, try await authorized("POST", "/v1/approvers", body: body))
+        return try decode(Approver.self, try await authorized("POST", "/v1/approvers/claim", body: body))
     }
 
     func updateApprover(secret: String, platform: String, pushToken: String?) async throws {
         var body = ["secret": secret, "platform": platform]
         if let pushToken { body["pushToken"] = pushToken }
-        _ = try await authorized("PUT", "/v1/approvers/self", body: body)
+        _ = try await send("PUT", "/v1/approvers/self", body: body)
     }
 
     func removeApprover(secret: String) async throws {
-        _ = try await authorized("POST", "/v1/approvers/self/remove", body: ["secret": secret])
+        _ = try await send("POST", "/v1/approvers/self/remove", body: ["secret": secret])
     }
 
     func pendingApproval(secret: String) async throws -> SignInRequest? {
         struct Response: Decodable { let request: SignInRequest? }
-        return try decode(Response.self, try await authorized("POST", "/v1/approvals/pending", body: ["secret": secret])).request
+        return try decode(Response.self, try await send("POST", "/v1/approvals/pending", body: ["secret": secret])).request
     }
 
     /// Approves with the picked `number` (a wrong one denies), or denies when it's nil.
     func decideApproval(secret: String, id: String, number: Int?) async throws -> Decision {
         struct Body: Encodable { let secret: String; let decision: String; let number: Int? }
         let json = try JSONEncoder().encode(Body(secret: secret, decision: number == nil ? "deny" : "approve", number: number))
-        return try decode(Decision.self, try await authorized("POST", "/v1/approvals/\(id)", json: json))
+        return try decode(Decision.self, try await send("POST", "/v1/approvals/\(id)", json: json, token: nil))
     }
 
     // MARK: Transport
