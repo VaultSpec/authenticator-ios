@@ -74,6 +74,10 @@ final class CloudStore {
         try await api.forgotPassword(email: email)
     }
 
+    func resetPassword(email: String, code: String, newPassword: String) async throws {
+        try await api.resetPassword(email: email, code: code, newPassword: newPassword)
+    }
+
     func signOut() async {
         disable()
         await api.signOut()

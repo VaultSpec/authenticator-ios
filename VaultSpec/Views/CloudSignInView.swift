@@ -8,14 +8,16 @@ struct CloudSignInView: View {
     var onSignedIn: () -> Void = {}
 
     private enum Mode: String, CaseIterable { case signIn = "Sign In", create = "Create Account" }
-    private enum Step { case credentials, code }
-    private enum Field { case email, password, code }
+    private enum Step { case credentials, code, reset }
+    private enum Field { case email, password, code, resetCode, newPassword }
 
     @State private var mode = Mode.signIn
     @State private var step = Step.credentials
     @State private var email = ""
     @State private var password = ""
     @State private var code = ""
+    @State private var resetCode = ""
+    @State private var newPassword = ""
     @State private var working = false
     @State private var error: String?
     @State private var notice: String?
@@ -29,6 +31,7 @@ struct CloudSignInView: View {
                 switch step {
                 case .credentials: credentials
                 case .code: codeEntry
+                case .reset: resetEntry
                 }
 
                 if let error {
@@ -130,6 +133,44 @@ struct CloudSignInView: View {
         }
     }
 
+    /// Forgot the account password: the emailed code and a new password. Nothing changes without the code.
+    @ViewBuilder
+    private var resetEntry: some View {
+        Section {
+            TextField("6-digit code", text: $resetCode)
+                .textContentType(.oneTimeCode)
+                .keyboardType(.numberPad)
+                .font(.title2.monospacedDigit())
+                .focused($focused, equals: .resetCode)
+                .onChange(of: resetCode) { _, value in resetCode = String(value.filter(\.isNumber).prefix(6)) }
+            SecureField("New account password", text: $newPassword)
+                .textContentType(.newPassword)
+                .focused($focused, equals: .newPassword)
+                .submitLabel(.done)
+                .onSubmit(resetPassword)
+        } header: {
+            Text("New account password")
+        } footer: {
+            Text("If \(trimmedEmail) has an account, we sent it a 6-digit code. Changing the password signs out every device. Your vault password stays the same: it never leaves your devices, so it can't be reset.")
+        }
+
+        Section {
+            primaryButton("Change Password", action: resetPassword)
+                .disabled(resetCode.count != 6 || newPassword.count < 8)
+        }
+
+        Section {
+            Button("Send a New Code", systemImage: "arrow.clockwise", action: forgotPassword)
+                .disabled(working)
+            Button("Back to Sign In", systemImage: "chevron.backward") {
+                step = .credentials
+                resetCode = ""
+                newPassword = ""
+                error = nil
+            }
+        }
+    }
+
     private func primaryButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Group {
@@ -183,7 +224,30 @@ struct CloudSignInView: View {
     private func forgotPassword() {
         run {
             try await cloud.forgotPassword(email: trimmedEmail)
-            notice = "If \(trimmedEmail) has an account, we've emailed a link to reset its password."
+            if step == .reset {
+                notice = "A new code is on its way."
+            } else {
+                step = .reset
+                focused = .resetCode
+            }
+        }
+    }
+
+    private func resetPassword() {
+        guard resetCode.count == 6, !working else { return }
+        guard newPassword.count >= 8 else {
+            error = "Use at least 8 characters for the account password."
+            return
+        }
+        run {
+            try await cloud.resetPassword(email: trimmedEmail, code: resetCode, newPassword: newPassword)
+            step = .credentials
+            password = ""
+            resetCode = ""
+            newPassword = ""
+            mode = .signIn
+            notice = "Password changed. Sign in with your new password."
+            focused = .password
         }
     }
 

@@ -90,8 +90,14 @@ actor CloudAPI {
         return session
     }
 
+    /// Emails a 6-digit code for a new account password, if the address has an account.
     func forgotPassword(email: String) async throws {
         _ = try await send("POST", "/v1/auth/forgot", body: ["email": email])
+    }
+
+    /// Sets a new account password with the emailed code. Every device is signed out.
+    func resetPassword(email: String, code: String, newPassword: String) async throws {
+        _ = try await send("POST", "/v1/auth/reset", body: ["email": email, "code": code, "password": newPassword])
     }
 
     /// Signs out locally even when the server can't be reached.
