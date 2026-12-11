@@ -10,9 +10,9 @@ import UIKit
 /// the Keychain, which lets automatic backups run after a Face ID / Touch ID unlock. Changing the
 /// vault password derives a new key, and the server then drops every backup made with the old one.
 ///
-/// Every device with backup on also syncs through the newest backup: before uploading, and when the app comes to
+/// With Auto-Sync on, a device also syncs through the newest backup: before uploading, and when the app comes to
 /// the front, it fetches that backup and merges it with its own accounts (see `merge`), so an account added or
-/// deleted on one device reaches the others.
+/// deleted on one device reaches the others. With it off, the device only backs up.
 @Observable
 final class CloudStore {
     nonisolated enum CloudError: LocalizedError {
@@ -20,15 +20,20 @@ final class CloudStore {
         case existingBackup
         case notEnabled
         case vaultLocked
-        /// The newest backup was made with another vault password, so this device can't read it.
+        /// The newest backup was made with another key, so this device can't read it.
         case otherPassword
+        /// Turning on Auto-Sync: this vault password doesn't open the backup from the other devices.
+        case differentVaultPassword
+        case notSignedIn
 
         var errorDescription: String? {
             switch self {
             case .existingBackup: "This account already has a cloud backup made with a different vault password."
             case .notEnabled: "Cloud backup is off."
             case .vaultLocked: "Unlock the vault first."
-            case .otherPassword: "The vault password was changed on another device. Turn Cloud Backup off and on again with the new password to keep syncing."
+            case .otherPassword: "Your other device's backup uses a different key. Turn Auto-Sync off and on again and enter your vault password to keep syncing."
+            case .differentVaultPassword: "This vault password doesn't open the backup from your other device. Use the same vault password on every device you sync."
+            case .notSignedIn: "Sign in to VaultSpec Cloud first."
             }
         }
     }
@@ -38,6 +43,8 @@ final class CloudStore {
     let approvals: ApprovalStore
     private(set) var email: String?
     private(set) var isEnabled: Bool
+    /// Merges accounts added or deleted on the user's other devices. Needs backup on.
+    private(set) var isSyncEnabled: Bool
     private(set) var lastBackupAt: Date?
     /// A backup failed (usually offline) and will be retried on the next change or unlock.
     private(set) var isPending: Bool
@@ -50,6 +57,7 @@ final class CloudStore {
 
     private static let enabledFlag = "cloud.enabled"
     private static let pendingFlag = "cloud.pending"
+    private static let syncFlag = "cloud.autoSync"
     private static let lastBackupKey = "cloud.lastBackupAt"
     /// The newest backup this device has merged or made; a different one means another device changed the vault.
     private static let seenBackupKey = "cloud.seenBackupId"
@@ -65,6 +73,7 @@ final class CloudStore {
         approvals = ApprovalStore(api: api)
         isEnabled = defaults.bool(forKey: Self.enabledFlag) && Keychain.read(.cloudKey) != nil
         isPending = defaults.bool(forKey: Self.pendingFlag)
+        isSyncEnabled = defaults.bool(forKey: Self.enabledFlag) && Keychain.read(.cloudKey) != nil && defaults.bool(forKey: Self.syncFlag)
         lastBackupAt = defaults.object(forKey: Self.lastBackupKey) as? Date
         Task { email = await api.email }
     }
@@ -139,8 +148,48 @@ final class CloudStore {
         Keychain.delete(.cloudKey)
         setEnabled(false)
         setPending(false)
+        setSyncEnabled(false)
         defaults.removeObject(forKey: Self.seenBackupKey)
         defaults.removeObject(forKey: Self.syncBaseKey)
+    }
+
+    // MARK: Auto-Sync
+
+    /// Turns Auto-Sync on, turning backup on too if needed. [vaultPassword] has been checked against the vault.
+    ///
+    /// Devices that turned backup on separately each made their own key, so the backup from another device can't be
+    /// read with this one's. The vault password fixes that: this device takes the key of the backup already in the
+    /// account, which needs the same vault password on every device.
+    func enableSync(vaultPassword: String, vault: VaultStore) async throws {
+        if email == nil { email = await api.email }
+        guard isSignedIn else { throw CloudError.notSignedIn }
+        if let latest = try await api.latestBackup() {
+            if latest.keyId != storedKey?.keyId {
+                guard let payload = try? JSONDecoder().decode(BackupPayload.self, from: Data(latest.payload.utf8)) else {
+                    throw BackupFormat.FormatError.unreadable
+                }
+                let p = payload.params
+                let key = try await Task.detached(priority: .userInitiated) {
+                    try BackupFormat.deriveKey(password: vaultPassword, saltHex: p.salt, n: p.n, r: p.r, p: p.p)
+                }.value
+                guard (try? BackupFormat.decrypt(payload, key: key)) != nil else { throw CloudError.differentVaultPassword }
+                try Keychain.save(try JSONEncoder().encode(key), as: .cloudKey)
+            }
+        } else if storedKey == nil {
+            try await storeKey(for: vaultPassword)
+        }
+        defaults.removeObject(forKey: Self.seenBackupKey)
+        defaults.removeObject(forKey: Self.syncBaseKey)
+        setEnabled(true)
+        setSyncEnabled(true)
+        lastError = nil
+        try await sync(vault)
+    }
+
+    /// Back to backing up only. Changes made on other devices stop arriving here.
+    func disableSync() {
+        setSyncEnabled(false)
+        lastError = nil
     }
 
     func backupNow(_ vault: VaultStore) async throws {
@@ -166,6 +215,10 @@ final class CloudStore {
     /// a time; a call while one is running waits for it and then runs again with the latest accounts.
     func sync(_ vault: VaultStore) async throws {
         guard isEnabled, vault.state == .unlocked else { return }
+        guard isSyncEnabled else {
+            try await upload(vault.accounts)
+            return
+        }
         while let running = syncing { await running.value }
         var failure: Error?
         let task = Task { @MainActor in
@@ -207,7 +260,7 @@ final class CloudStore {
                 throw BackupFormat.FormatError.unreadable
             }
             let remote = try BackupFormat.decrypt(payload, key: key)
-            merged = Self.merge(local: local, remote: remote, base: base, fingerprint: print)
+            merged = Self.merge(local: local, remote: remote, base: base, deletes: payload.sync == true, fingerprint: print)
             remotePrints = Set(remote.map(print))
         }
 
@@ -232,12 +285,13 @@ final class CloudStore {
 
     /// A three-way merge by account identity. Accounts on only one side are kept when they are new since the
     /// last sync ([base]) and dropped when they were there before, which means the other side deleted them.
-    /// Local order first, then accounts added elsewhere.
-    nonisolated static func merge(local: [Account], remote: [Account], base: Set<String>,
+    /// Local order first, then accounts added elsewhere. A backup from a device without Auto-Sync ([deletes] false)
+    /// only adds: it may simply not have the accounts added elsewhere yet.
+    nonisolated static func merge(local: [Account], remote: [Account], base: Set<String>, deletes: Bool = true,
                                   fingerprint: (Account) -> String) -> [Account] {
         let localIds = Set(local.map(\.identity))
         let remoteIds = Set(remote.map(\.identity))
-        let kept = local.filter { remoteIds.contains($0.identity) || !base.contains(fingerprint($0)) }
+        let kept = deletes ? local.filter { remoteIds.contains($0.identity) || !base.contains(fingerprint($0)) } : local
         var added = Set<String>()
         let incoming = remote.filter {
             !localIds.contains($0.identity) && !base.contains(fingerprint($0)) && added.insert($0.identity).inserted
@@ -355,7 +409,8 @@ final class CloudStore {
         isUploading = true
         defer { isUploading = false }
         do {
-            let payload = try BackupFormat.encrypt(accounts, with: key)
+            var payload = try BackupFormat.encrypt(accounts, with: key)
+            payload.sync = isSyncEnabled ? true : nil
             let json = String(decoding: try JSONEncoder().encode(payload), as: UTF8.self)
             let made = try await api.upload(keyId: key.keyId, payload: json)
             defaults.set(made.id, forKey: Self.seenBackupKey)
@@ -383,6 +438,11 @@ final class CloudStore {
     private func setEnabled(_ enabled: Bool) {
         isEnabled = enabled
         defaults.set(enabled, forKey: Self.enabledFlag)
+    }
+
+    private func setSyncEnabled(_ enabled: Bool) {
+        isSyncEnabled = enabled
+        defaults.set(enabled, forKey: Self.syncFlag)
     }
 
     private func setPending(_ pending: Bool) {

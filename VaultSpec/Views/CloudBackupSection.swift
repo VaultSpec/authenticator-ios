@@ -4,7 +4,7 @@ import SwiftUI
 /// SwiftUI copies a Section's modifiers onto each of its rows, so a sheet or dialog attached to the
 /// section is presented several times at once, and UIKit then dismisses Settings.
 enum CloudSheet: String, Identifiable {
-    case signIn, enable, restore, connect, delete
+    case signIn, enable, enableSync, restore, connect, delete
     var id: String { rawValue }
 }
 
@@ -45,6 +45,15 @@ struct CloudBackupSection: View {
                     }
                 }
 
+                Toggle(isOn: Binding(
+                    get: { cloud.isSyncEnabled },
+                    set: { on in
+                        if on { sheet = .enableSync } else { cloud.disableSync() }
+                    }
+                )) {
+                    Label("Auto-Sync with Other Devices", systemImage: "arrow.triangle.2.circlepath")
+                }
+
                 Button("Connect a Device", systemImage: "qrcode") { sheet = .connect }
                 Button("Restore from Cloud", systemImage: "arrow.down.circle") { sheet = .restore }
                 Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right") { confirmingSignOut = true }
@@ -55,14 +64,14 @@ struct CloudBackupSection: View {
                 Button("Sign In or Create Account", systemImage: "person.crop.circle.badge.plus") { sheet = .signIn }
             }
 
-            if let error {
-                Text(error).foregroundStyle(.red)
+            if let message = error ?? cloud.lastError {
+                Text(message).foregroundStyle(.red)
             }
         } header: {
             Text("Cloud Backup")
         } footer: {
             Text(cloud.isSignedIn
-                ? "Backups are encrypted with your vault password before they leave this device, so VaultSpec can't read them. The newest 3 are kept."
+                ? "Backups are encrypted with your vault password before they leave this device, so VaultSpec can't read them. The newest 3 are kept. With Auto-Sync on, accounts added or deleted on one device appear on your others that have it on too; use the same vault password on each."
                 : "Keep an encrypted backup in a VaultSpec account and restore it on a new iPhone, iPad, Mac or Android phone.")
         }
     }
@@ -72,6 +81,7 @@ struct CloudBackupSection: View {
         switch sheet {
         case .signIn: CloudSignInView()
         case .enable: EnableCloudBackupView()
+        case .enableSync: EnableSyncView()
         case .restore: CloudRestoreView(mode: .merge)
         case .connect: ShowPairingCodeView()
         case .delete:
@@ -101,6 +111,24 @@ struct CloudBackupSection: View {
             } catch {
                 self.error = error.localizedDescription
             }
+        }
+    }
+}
+
+/// Turns on Auto-Sync. The vault password lets this device read the backup from the user's other devices.
+private struct EnableSyncView: View {
+    @Environment(CloudStore.self) private var cloud
+    @Environment(VaultStore.self) private var vault
+
+    var body: some View {
+        PasswordPromptView(
+            title: "Auto-Sync",
+            placeholder: "Vault password",
+            message: "Accounts you add or delete here will appear on your other devices with Auto-Sync on, and theirs here. Use the same vault password on each device.",
+            actionTitle: "Turn On"
+        ) { password in
+            guard await vault.verifyPassword(password) else { throw VaultStore.VaultError.wrongPassword }
+            try await cloud.enableSync(vaultPassword: password, vault: vault)
         }
     }
 }

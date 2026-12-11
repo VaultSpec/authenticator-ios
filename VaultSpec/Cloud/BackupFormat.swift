@@ -17,6 +17,9 @@ nonisolated struct BackupPayload: Codable, Sendable {
     var params: Params
     var data: String // base64(ciphertext | tag)
     var iv: String // base64(12-byte nonce)
+    /// Made by a device with Auto-Sync on. Only those backups can delete accounts on other devices; older apps
+    /// and devices that only back up leave it out.
+    var sync: Bool?
 }
 
 /// One account inside a backup. Field names match the Android app.

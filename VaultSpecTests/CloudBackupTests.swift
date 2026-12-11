@@ -138,15 +138,19 @@ struct CloudIntegrationTests {
         let proton = Account(issuer: "Proton", name: "alex@proton.me", secret: "KRSXG5CTMVRXEZLU")
         let aws = Account(issuer: "AWS", name: "alex", secret: "MZXW6YTBOI")
 
+        // Both devices turned backup on separately, each with its own key; the Mac's upload dropped the phone's backups
         let phoneVault = VaultStore.inMemory([github])
         try await phone.enable(vaultPassword: "shared vault password", vault: phoneVault, replaceExisting: true)
-
-        // The Mac turns backup on with the same vault password: it joins instead of replacing
         let macVault = VaultStore.inMemory([proton])
-        try await mac.enable(vaultPassword: "shared vault password", vault: macVault)
+        try await mac.enable(vaultPassword: "shared vault password", vault: macVault, replaceExisting: true)
+        #expect(!phone.isSyncEnabled && !mac.isSyncEnabled)
+
+        // Turning Auto-Sync on with the vault password takes the shared backup's key and merges
+        try await phone.enableSync(vaultPassword: "shared vault password", vault: phoneVault)
+        #expect(titles(phoneVault) == ["GitHub", "Proton"])
+        try await mac.enableSync(vaultPassword: "shared vault password", vault: macVault)
         #expect(titles(macVault) == ["GitHub", "Proton"])
         try await phone.sync(phoneVault)
-        #expect(titles(phoneVault) == ["GitHub", "Proton"])
 
         // Added on the phone
         try phoneVault.add(aws)
@@ -178,8 +182,15 @@ struct CloudIntegrationTests {
 @MainActor
 struct SyncMergeTests {
     private func account(_ issuer: String) -> Account { Account(issuer: issuer, name: "me", secret: "JBSWY3DPEHPK3PXP\(issuer.uppercased())") }
-    private func merge(local: [Account], remote: [Account], base: [Account]) -> [String] {
-        CloudStore.merge(local: local, remote: remote, base: Set(base.map(\.identity)), fingerprint: \.identity).map(\.issuer)
+    private func merge(local: [Account], remote: [Account], base: [Account], deletes: Bool = true) -> [String] {
+        CloudStore.merge(local: local, remote: remote, base: Set(base.map(\.identity)), deletes: deletes,
+                         fingerprint: \.identity).map(\.issuer)
+    }
+
+    @Test func backupFromADeviceWithoutSyncOnlyAdds() {
+        let a = account("A"), b = account("B"), c = account("C")
+        // It doesn't have B yet: that's no reason to delete B here
+        #expect(merge(local: [a, b], remote: [a, c], base: [a, b], deletes: false) == ["A", "B", "C"])
     }
 
     @Test func firstSyncKeepsBothSides() {

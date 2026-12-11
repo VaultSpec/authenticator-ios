@@ -72,18 +72,18 @@ struct RootView: View {
             // Look for a sign-in waiting on this device whenever the app comes to the front
             if phase == .active, cloud.approvals.hasApprovers { Task { await cloud.approvals.refresh() } }
             // Pick up accounts added or deleted on other devices
-            if phase == .active { Task { try? await cloud.sync(vault) } }
+            if phase == .active, cloud.isSyncEnabled { Task { try? await cloud.sync(vault) } }
         }
-        // Sync after every change, and on unlock
+        // Back up (and sync, with Auto-Sync on) after every change; on unlock, sync or retry a failed backup
         .onChange(of: vault.revision) {
             cloud.scheduleBackup(vault)
         }
         .onChange(of: vault.state) { _, state in
-            if state == .unlocked { Task { try? await cloud.sync(vault) } }
+            if state == .unlocked, cloud.isSyncEnabled || cloud.isPending { Task { try? await cloud.sync(vault) } }
         }
-        // While the vault is open, keep checking for changes made on other devices
-        .task(id: vault.state == .unlocked && cloud.isEnabled) {
-            guard vault.state == .unlocked, cloud.isEnabled else { return }
+        // With Auto-Sync on, keep checking for changes made on other devices while the vault is open
+        .task(id: vault.state == .unlocked && cloud.isSyncEnabled) {
+            guard vault.state == .unlocked, cloud.isSyncEnabled else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
                 guard !Task.isCancelled else { return }
