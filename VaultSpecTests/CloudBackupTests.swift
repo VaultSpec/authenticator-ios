@@ -87,12 +87,13 @@ struct CloudIntegrationTests {
             Account(issuer: "GitHub", name: "alex-dev", secret: "JBSWY3DPEHPK3PXP", category: "Work"),
             Account(issuer: "Proton", name: "alex@proton.me", secret: "KRSXG5CTMVRXEZLU"),
         ]
-        try await cloud.enable(vaultPassword: "first vault password", accounts: accounts, replaceExisting: true)
+        let vault = VaultStore.inMemory(accounts)
+        try await cloud.enable(vaultPassword: "first vault password", vault: vault, replaceExisting: true)
         #expect(cloud.isEnabled && !cloud.isPending && cloud.lastBackupAt != nil)
 
         // A second device would be warned before replacing the backup
         await #expect(throws: CloudStore.CloudError.self) {
-            try await cloud.enable(vaultPassword: "other vault", accounts: [], replaceExisting: false)
+            try await cloud.enable(vaultPassword: "other vault", vault: .inMemory([]), replaceExisting: false)
         }
 
         let latest = try #require(try await cloud.fetchLatest())
@@ -100,7 +101,11 @@ struct CloudIntegrationTests {
         #expect(restored.map(\.identity) == accounts.map(\.identity))
 
         // Retention: only the newest three are kept
-        for _ in 0..<3 { try await cloud.backupNow(accounts) }
+        // Each backup now syncs first and only uploads when something changed
+        for i in 0..<3 {
+            try vault.add(Account(issuer: "Extra \(i)", name: "me", secret: "MZXW6YTBOI======"))
+            try await cloud.backupNow(vault)
+        }
         #expect(try await api.listBackups().count == 3)
 
         // A new vault password leaves exactly one backup, which the old password can't open
@@ -114,5 +119,104 @@ struct CloudIntegrationTests {
 
         try await cloud.deleteAccount(password: password)
         #expect(!cloud.isSignedIn && !cloud.isEnabled)
+    }
+
+    /// Two devices on one account: accounts added or deleted on either reach the other.
+    @Test func twoDevicesSync() async throws {
+        let api = CloudAPI(baseURL: url)
+        func store(_ name: String) -> CloudStore {
+            let defaults = UserDefaults(suiteName: name)!
+            defaults.removePersistentDomain(forName: name)
+            return CloudStore(api: api, defaults: defaults)
+        }
+        let phone = store("sync-phone"), mac = store("sync-mac")
+        try await phone.register(email: email, password: password)
+        try await phone.verify(email: email, password: password, code: code)
+
+        func titles(_ vault: VaultStore) -> Set<String> { Set(vault.accounts.map(\.issuer)) }
+        let github = Account(issuer: "GitHub", name: "alex-dev", secret: "JBSWY3DPEHPK3PXP")
+        let proton = Account(issuer: "Proton", name: "alex@proton.me", secret: "KRSXG5CTMVRXEZLU")
+        let aws = Account(issuer: "AWS", name: "alex", secret: "MZXW6YTBOI")
+
+        let phoneVault = VaultStore.inMemory([github])
+        try await phone.enable(vaultPassword: "shared vault password", vault: phoneVault, replaceExisting: true)
+
+        // The Mac turns backup on with the same vault password: it joins instead of replacing
+        let macVault = VaultStore.inMemory([proton])
+        try await mac.enable(vaultPassword: "shared vault password", vault: macVault)
+        #expect(titles(macVault) == ["GitHub", "Proton"])
+        try await phone.sync(phoneVault)
+        #expect(titles(phoneVault) == ["GitHub", "Proton"])
+
+        // Added on the phone
+        try phoneVault.add(aws)
+        try await phone.sync(phoneVault)
+        try await mac.sync(macVault)
+        #expect(titles(macVault) == ["GitHub", "Proton", "AWS"])
+
+        // Deleted on the Mac
+        try macVault.delete(macVault.accounts.first { $0.issuer == "GitHub" }!)
+        try await mac.sync(macVault)
+        try await phone.sync(phoneVault)
+        #expect(titles(phoneVault) == ["Proton", "AWS"])
+
+        // Nothing changed: syncing again uploads nothing new
+        let before = try await api.listBackups().first?.id
+        try await phone.sync(phoneVault)
+        try await mac.sync(macVault)
+        #expect(try await api.listBackups().first?.id == before)
+
+        // Another vault password can't join without replacing
+        await #expect(throws: CloudStore.CloudError.self) {
+            try await store("sync-other").enable(vaultPassword: "different password", vault: .inMemory([]))
+        }
+
+        try await phone.deleteAccount(password: password)
+    }
+}
+
+@MainActor
+struct SyncMergeTests {
+    private func account(_ issuer: String) -> Account { Account(issuer: issuer, name: "me", secret: "JBSWY3DPEHPK3PXP\(issuer.uppercased())") }
+    private func merge(local: [Account], remote: [Account], base: [Account]) -> [String] {
+        CloudStore.merge(local: local, remote: remote, base: Set(base.map(\.identity)), fingerprint: \.identity).map(\.issuer)
+    }
+
+    @Test func firstSyncKeepsBothSides() {
+        let a = account("A"), b = account("B"), c = account("C")
+        #expect(merge(local: [a, b], remote: [b, c], base: []) == ["A", "B", "C"])
+    }
+
+    @Test func accountAddedElsewhereArrives() {
+        let a = account("A"), b = account("B")
+        #expect(merge(local: [a], remote: [a, b], base: [a]) == ["A", "B"])
+    }
+
+    @Test func accountAddedHereStays() {
+        let a = account("A"), b = account("B")
+        #expect(merge(local: [a, b], remote: [a], base: [a]) == ["A", "B"])
+    }
+
+    @Test func accountDeletedElsewhereGoes() {
+        let a = account("A"), b = account("B")
+        #expect(merge(local: [a, b], remote: [a], base: [a, b]) == ["A"])
+    }
+
+    @Test func accountDeletedHereStaysDeleted() {
+        let a = account("A"), b = account("B")
+        #expect(merge(local: [a], remote: [a, b], base: [a, b]) == ["A"])
+    }
+
+    @Test func addsAndDeletesOnBothSidesCombine() {
+        let a = account("A"), b = account("B"), c = account("C"), d = account("D")
+        // Here: deleted B, added C. Elsewhere: added D.
+        #expect(merge(local: [a, c], remote: [a, b, d], base: [a, b]) == ["A", "C", "D"])
+    }
+
+    @Test func fingerprintsHideTheAccount() throws {
+        let key = BackupFormat.Key(raw: Data(repeating: 7, count: 32), saltHex: "00")
+        let print = CloudStore.fingerprint(account("A"), key: key)
+        #expect(print.count == 64 && !print.contains("JBSWY3DP"))
+        #expect(print == CloudStore.fingerprint(account("A"), key: key))
     }
 }

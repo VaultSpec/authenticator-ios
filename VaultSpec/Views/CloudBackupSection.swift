@@ -97,7 +97,7 @@ struct CloudBackupSection: View {
         error = nil
         Task {
             do {
-                try await cloud.backupNow(vault.accounts)
+                try await cloud.backupNow(vault)
             } catch {
                 self.error = error.localizedDescription
             }
@@ -170,7 +170,7 @@ private struct EnableCloudBackupView: View {
                 return
             }
             do {
-                try await cloud.enable(vaultPassword: password, accounts: vault.accounts, replaceExisting: replacing)
+                try await cloud.enable(vaultPassword: password, vault: vault, replaceExisting: replacing)
                 dismiss()
             } catch CloudStore.CloudError.existingBackup {
                 needsReplaceConfirmation = true

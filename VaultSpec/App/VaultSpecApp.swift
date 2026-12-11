@@ -71,13 +71,24 @@ struct RootView: View {
             handleAutoLock(phase)
             // Look for a sign-in waiting on this device whenever the app comes to the front
             if phase == .active, cloud.approvals.hasApprovers { Task { await cloud.approvals.refresh() } }
+            // Pick up accounts added or deleted on other devices
+            if phase == .active { Task { try? await cloud.sync(vault) } }
         }
-        // Automatic cloud backup after every change, and a retry of a failed one on unlock
+        // Sync after every change, and on unlock
         .onChange(of: vault.revision) {
-            cloud.scheduleBackup(vault.accounts)
+            cloud.scheduleBackup(vault)
         }
         .onChange(of: vault.state) { _, state in
-            if state == .unlocked, cloud.isPending { cloud.scheduleBackup(vault.accounts) }
+            if state == .unlocked { Task { try? await cloud.sync(vault) } }
+        }
+        // While the vault is open, keep checking for changes made on other devices
+        .task(id: vault.state == .unlocked && cloud.isEnabled) {
+            guard vault.state == .unlocked, cloud.isEnabled else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                guard !Task.isCancelled else { return }
+                if scenePhase != .background { try? await cloud.sync(vault) }
+            }
         }
         #if targetEnvironment(macCatalyst)
         .task {

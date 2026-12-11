@@ -32,6 +32,8 @@ final class VaultStore {
     /// Goes up on every change to the accounts (not on lock or unlock); drives automatic backups.
     private(set) var revision = 0
     private var masterKey: SymmetricKey?
+    /// Off only for tests' in-memory vaults.
+    private var persistsToDisk = true
 
     private nonisolated struct PasswordSlot: Codable {
         let salt: Data
@@ -167,6 +169,14 @@ final class VaultStore {
         revision += 1
     }
 
+    /// Takes the accounts merged with another device's changes. Doesn't count as a local change, so it doesn't
+    /// schedule another sync.
+    func replaceAccounts(_ merged: [Account]) throws {
+        guard state == .unlocked else { return }
+        accounts = merged
+        try persist()
+    }
+
     /// Adds restored accounts, skipping any already in the vault. Returns how many were added.
     @discardableResult
     func importAccounts(_ restored: [Account]) throws -> Int {
@@ -206,7 +216,7 @@ final class VaultStore {
     }
 
     private func persist() throws {
-        guard let masterKey else { return }
+        guard let masterKey, persistsToDisk else { return }
         let sealed = try VaultCrypto.seal(try JSONEncoder().encode(accounts), with: masterKey)
         try FileManager.default.createDirectory(at: URL.applicationSupportDirectory, withIntermediateDirectories: true)
         try sealed.write(to: Self.vaultFile, options: [.atomic, .completeFileProtection])
@@ -215,6 +225,16 @@ final class VaultStore {
 
 #if DEBUG
 extension VaultStore {
+    /// An unlocked vault holding [accounts] that is never written to disk, for tests.
+    static func inMemory(_ accounts: [Account]) -> VaultStore {
+        let vault = VaultStore()
+        vault.persistsToDisk = false
+        vault.masterKey = SymmetricKey(size: .bits256)
+        vault.accounts = accounts
+        vault.state = .unlocked
+        return vault
+    }
+
     /// Launch with `-demoVault` for screenshots: creates a vault with sample accounts, unlocked
     /// unless `-demoLocked` is also passed.
     func seedDemoIfRequested() async {
