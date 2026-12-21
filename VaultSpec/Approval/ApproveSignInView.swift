@@ -4,9 +4,9 @@ import SwiftUI
 /// Touch ID or the passcode) approves the sign-in; any other number, or Deny, turns it down.
 struct ApproveSignInView: View {
     let pending: ApprovalStore.Pending
+    let onClose: () -> Void
     private var request: CloudAPI.SignInRequest { pending.request }
     @Environment(CloudStore.self) private var cloud
-    @Environment(\.dismiss) private var dismiss
     @State private var outcome: ApprovalStore.Outcome?
     @State private var working = false
     @State private var error: String?
@@ -33,7 +33,6 @@ struct ApproveSignInView: View {
                 .frame(maxWidth: 480)
             }
         }
-        .interactiveDismissDisabled(outcome == nil)
     }
 
     @ViewBuilder
@@ -100,7 +99,7 @@ struct ApproveSignInView: View {
     private func closeButton(_ title: String) -> some View {
         Button {
             cloud.approvals.dismiss(pending)
-            dismiss()
+            onClose()
         } label: {
             Text(title).fontWeight(.semibold).frame(maxWidth: .infinity).padding(.vertical, 8)
         }
