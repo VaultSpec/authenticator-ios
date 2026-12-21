@@ -1,3 +1,4 @@
+import CoreImage.CIFilterBuiltins
 import CryptoKit
 import Foundation
 import SwiftUI
@@ -184,6 +185,7 @@ struct ScreenshotShieldTests {
     }
 }
 
+#if !targetEnvironment(macCatalyst)
 struct ApprovalWindowTests {
     /// A sign-in request shows even while a sheet is open, which a full-screen cover wouldn't.
     @Test func showsAboveAnOpenSheet() async throws {
@@ -210,5 +212,34 @@ struct ApprovalWindowTests {
         anchor.show(id: nil, content: nil)
         #expect(anchor.overlay == nil)
         #expect(window.isKeyWindow)
+    }
+}
+#endif
+
+struct QRImageTests {
+    /// Pass's setup QR as it would be in a screenshot: small, with other things around it.
+    @Test func readsASetupCodeFromAScreenshot() throws {
+        let link = "otpauth://totp/VaultSpec%20Pass:a@example.com?secret=JBSWY3DPEHPK3PXP&issuer=VaultSpec%20Pass&vsapprove=abcdefghijklmnopqrstuvwxyz012345"
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(link.utf8)
+        let output = try #require(filter.outputImage)
+        let code = UIImage(cgImage: try #require(CIContext().createCGImage(output, from: output.extent)))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let screenshot = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 600), format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 900, height: 600))
+            "Scan with VaultSpec Authenticator".draw(at: CGPoint(x: 40, y: 30))
+            context.cgContext.interpolationQuality = .none
+            code.draw(in: CGRect(x: 60, y: 120, width: 220, height: 220))
+        }
+        let text = try #require(QRImage.text(in: screenshot))
+        #expect(text == link)
+        #expect(OTPAuthURI.approveToken(in: text) == "abcdefghijklmnopqrstuvwxyz012345")
+    }
+
+    @Test func findsNothingInABlankPicture() {
+        let blank = UIGraphicsImageRenderer(size: CGSize(width: 200, height: 200)).image { UIColor.white.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 200, height: 200)) }
+        #expect(QRImage.text(in: blank) == nil)
     }
 }

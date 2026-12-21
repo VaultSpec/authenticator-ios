@@ -58,7 +58,8 @@ struct RootView: View {
                 approving = cloud.approvals.pending
             }
         }
-        .onChange(of: cloud.approvals.pending) { _, request in
+        // `initial`: opening the app from a notification can find the request before this view exists
+        .onChange(of: cloud.approvals.pending, initial: true) { _, request in
             if let request, approving == nil { approving = request }
         }
         // How setting up approvals from a scanned VaultSpec Pass code went

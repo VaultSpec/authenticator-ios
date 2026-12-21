@@ -4,7 +4,9 @@ import UIKit
 /// Shows `ApproveSignInView` in a window of its own, above the whole app.
 ///
 /// A `fullScreenCover` on the root view waits until any open sheet (Settings, Add Account…) is
-/// closed, and a request can expire in that time. Put this behind the root view and set `pending`.
+/// closed, and a request can expire in that time. On the Mac, where a sheet is a window in front of
+/// the app's own, it's a sheet over the frontmost one instead. Put this behind the root view and set
+/// `pending`.
 struct ApprovalPresenter: UIViewRepresentable {
     var pending: ApprovalStore.Pending?
     var cloud: CloudStore
@@ -32,7 +34,11 @@ struct ApprovalPresenter: UIViewRepresentable {
 
 /// An empty view that knows which scene the app's window is in, and owns the window above it.
 final class ApprovalAnchor: UIView {
+    #if targetEnvironment(macCatalyst)
+    private(set) var sheet: ApprovalSheet?
+    #else
     private(set) var overlay: UIWindow?
+    #endif
     private var shownID: String?
     private var content: AnyView?
 
@@ -56,9 +62,36 @@ final class ApprovalAnchor: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         // A request can be set before the view is in a window
-        if content != nil, overlay == nil { apply() }
+        if content != nil { apply() }
     }
 
+    #if targetEnvironment(macCatalyst)
+    private func apply() {
+        guard let content else {
+            sheet?.presentingViewController?.dismiss(animated: true)
+            sheet = nil
+            return
+        }
+        if let sheet {
+            sheet.rootView = content
+            return
+        }
+        guard var front = window?.rootViewController else { return }
+        while let next = front.presentedViewController, !next.isBeingDismissed { front = next }
+        let sheet = ApprovalSheet(rootView: content)
+        sheet.modalPresentationStyle = .formSheet
+        sheet.preferredContentSize = CGSize(width: 480, height: 520)
+        sheet.isModalInPresentation = true
+        // Locking the vault closes the sheets under this one, and this one with them: show it again
+        sheet.onGone = { [weak self, weak sheet] in
+            guard let self, let sheet, self.sheet === sheet else { return }
+            self.sheet = nil
+            self.apply()
+        }
+        self.sheet = sheet
+        front.present(sheet, animated: true)
+    }
+    #else
     private func apply() {
         guard let content else { return hide() }
         if let host = overlay?.rootViewController as? UIHostingController<AnyView> {
@@ -92,4 +125,16 @@ final class ApprovalAnchor: UIView {
             overlay.windowScene = nil
         }
     }
+    #endif
 }
+
+#if targetEnvironment(macCatalyst)
+final class ApprovalSheet: UIHostingController<AnyView> {
+    var onGone: (() -> Void)?
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if presentingViewController == nil { onGone?() }
+    }
+}
+#endif

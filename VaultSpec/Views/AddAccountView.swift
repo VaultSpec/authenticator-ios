@@ -44,11 +44,12 @@ struct AddAccountView: View {
                 }
 
                 Section {
-                    Button("Paste Setup Link", systemImage: "doc.on.clipboard", action: pasteLink)
+                    Button(ScannerView.isSupported ? "Paste Setup Link" : "Paste Link or QR Screenshot",
+                           systemImage: "doc.on.clipboard", action: pasteLink)
                 } footer: {
                     Text(ScannerView.isSupported
                         ? "Most sites show a QR code when you turn on two-factor authentication."
-                        : "Copy the setup link or key from the site's two-factor settings.")
+                        : "Copy the setup link from the site's two-factor settings. If it only shows a QR code, press ⌃⇧⌘4 and drag over the code to copy a picture of it.")
                 }
 
                 Section("Or enter it yourself") {
@@ -175,11 +176,18 @@ struct AddAccountView: View {
     }
 
     private func pasteLink() {
-        guard let text = UIPasteboard.general.string else {
+        if let text = UIPasteboard.general.string {
+            use(text)
+        } else if let image = UIPasteboard.general.image {
+            // The Mac has no scanner, and some sites (VaultSpec Pass too) only show a QR code
+            guard let text = QRImage.text(in: image) else {
+                error = "There's no QR code in the copied picture. Try again with the whole code in view."
+                return
+            }
+            use(text)
+        } else {
             error = "The clipboard is empty."
-            return
         }
-        use(text)
     }
 
     /// Fills the form from an otpauth link and saves straight away.
