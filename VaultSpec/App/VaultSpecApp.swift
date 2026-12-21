@@ -51,9 +51,12 @@ struct RootView: View {
                 PrivacyCover().transition(.opacity)
             }
         }
-        // A sign-in to approve covers everything, the lock screen included: answering needs no vault
-        .fullScreenCover(item: $approving) { request in
-            ApproveSignInView(pending: request)
+        // A sign-in to approve covers everything, open sheets and the lock screen included: answering needs no vault
+        .background {
+            ApprovalPresenter(pending: approving, cloud: cloud, colorScheme: approvalColorScheme) {
+                // Another request may have come in while this one's outcome was on screen
+                approving = cloud.approvals.pending
+            }
         }
         .onChange(of: cloud.approvals.pending) { _, request in
             if let request, approving == nil { approving = request }
@@ -126,6 +129,15 @@ struct RootView: View {
             if let since = awaySince, Date.now.timeIntervalSince(since) >= Double(limit) { vault.lock() }
             awaySince = nil
         }
+    }
+
+    /// The approval's own window doesn't get the scheme set on the main one (`-colorScheme`, for screenshots).
+    private var approvalColorScheme: ColorScheme? {
+        #if DEBUG
+        DebugOptions.colorScheme
+        #else
+        nil
+        #endif
     }
 
     private var hidesVault: Bool {

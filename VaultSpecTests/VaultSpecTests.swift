@@ -183,3 +183,32 @@ struct ScreenshotShieldTests {
         #expect(flag() == 0)
     }
 }
+
+struct ApprovalWindowTests {
+    /// A sign-in request shows even while a sheet is open, which a full-screen cover wouldn't.
+    @Test func showsAboveAnOpenSheet() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let root = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        root.present(UIViewController(), animated: false)
+        let anchor = ApprovalAnchor()
+        root.view.addSubview(anchor)
+
+        anchor.show(id: "a", content: AnyView(Text("Sign in?")))
+        let overlay = try #require(anchor.overlay)
+        #expect(root.presentedViewController != nil)
+        #expect(overlay.isKeyWindow && !overlay.isHidden)
+        #expect(overlay.windowLevel > .alert)
+
+        // The next request uses the same window
+        anchor.show(id: "b", content: AnyView(Text("Sign in?")))
+        #expect(anchor.overlay === overlay)
+
+        anchor.show(id: nil, content: nil)
+        #expect(anchor.overlay == nil)
+        #expect(window.isKeyWindow)
+    }
+}
