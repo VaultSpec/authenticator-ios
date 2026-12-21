@@ -1,0 +1,73 @@
+# On every pull request and push to main: the unit tests in an iPhone simulator, and Release builds of the
+# iPhone and Mac apps. Unsigned, so it needs no secrets; these builds only check the code.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    # "edited" too: pointing a pull request at another base changes what would be merged
+    types: [opened, synchronize, reopened, edited]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Newest Xcode on the runner
+        run: |
+          newest="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$newest"
+          xcodebuild -version
+      - name: Test
+        run: |
+          # Whichever iPhone simulator this Xcode has, on its newest iOS
+          simulator="$(xcrun simctl list devices available | grep -E '^ +iPhone' | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}')"
+          # The full log is long; on failure, show its errors and the end of it.
+          if ! xcodebuild test -project VaultSpec.xcodeproj -scheme VaultSpec -destination "id=$simulator" \
+              -parallel-testing-enabled NO -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO > test.log 2>&1; then
+            grep -E "error:|✘" test.log | head -50
+            tail -30 test.log
+            exit 1
+          fi
+          grep "Test run with" test.log
+
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: iPhone
+            destination: generic/platform=iOS
+          - name: Mac
+            destination: generic/platform=macOS,variant=Mac Catalyst
+    steps:
+      - uses: actions/checkout@v4
+      - name: Newest Xcode on the runner
+        run: |
+          newest="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$newest"
+          xcodebuild -version
+      # Release, as uploaded: it leaves out the debug-only code
+      - name: Build
+        run: |
+          if ! xcodebuild build -project VaultSpec.xcodeproj -scheme VaultSpec -configuration Release \
+              -destination "${{ matrix.destination }}" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO > build.log 2>&1; then
+            grep -E "error:" build.log | head -50
+            tail -30 build.log
+            exit 1
+          fi
+          tail -1 build.log
