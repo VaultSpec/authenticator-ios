@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		A10000000000000000000701 /* VaultSpecAccount in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000702 /* VaultSpecAccount */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		A10000000000000000000301 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -39,6 +43,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A10000000000000000000701 /* VaultSpecAccount in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -89,6 +94,9 @@
 				A10000000000000000000021 /* VaultSpec */,
 			);
 			name = VaultSpec;
+			packageProductDependencies = (
+				A10000000000000000000702 /* VaultSpecAccount */,
+			);
 			productName = VaultSpec;
 			productReference = A10000000000000000000011 /* VaultSpec.app */;
 			productType = "com.apple.product-type.application";
@@ -141,6 +149,9 @@
 				Base,
 			);
 			mainGroup = A10000000000000000000002;
+			packageReferences = (
+				A10000000000000000000703 /* XCRemoteSwiftPackageReference "vaultspec-account" */,
+			);
 			minimizedProjectReferenceProxies = 1;
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A10000000000000000000003 /* Products */;
@@ -397,6 +408,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		A10000000000000000000703 /* XCRemoteSwiftPackageReference "vaultspec-account" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/VaultSpec/vaultspec-account";
+			requirement = {
+				kind = exactVersion;
+				version = 0.1.2;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A10000000000000000000702 /* VaultSpecAccount */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000703 /* XCRemoteSwiftPackageReference "vaultspec-account" */;
+			productName = VaultSpecAccount;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A10000000000000000000001 /* Project object */;
 }

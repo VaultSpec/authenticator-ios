@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import VaultSpecAccount
 import Observation
 import UIKit
 
@@ -91,6 +92,40 @@ final class CloudStore {
     func verify(email: String, password: String, code: String) async throws {
         let session = try await api.verify(email: email, password: password, code: code)
         self.email = session.email
+    }
+
+    // Version 2 accounts
+
+    func accountsV2() async -> Bool { await api.accountsV2() }
+
+    func checkName(_ name: String) async throws -> NameStatus { try await api.checkName(name) }
+
+    /// False when the name is an outside email with no version 2 account: use the emailed-code sign-in.
+    func signInV2(name: String, password: String) async throws -> Bool {
+        guard try await api.signInV2(name: name, password: password) else { return false }
+        email = await api.email
+        return true
+    }
+
+    func createAccount(name: String, domain: String, password: String) async throws -> String {
+        let key = try await api.createAccount(name: name, domain: domain, password: password)
+        email = await api.email
+        return key
+    }
+
+    func upgradeIfAvailable(password: String) async throws -> String? {
+        let key = try await api.upgradeIfAvailable(password: password)
+        email = await api.email
+        return key
+    }
+
+    func startRecovery(name: String, recoveryKey: String, code: String?) async throws -> RecoveryStart {
+        try await api.startRecovery(name: name, recoveryKey: recoveryKey, code: code)
+    }
+
+    func finishRecovery(_ verified: RecoveryVerified, newPassword: String) async throws {
+        try await api.finishRecovery(verified, newPassword: newPassword)
+        email = await api.email
     }
 
     func forgotPassword(email: String) async throws {

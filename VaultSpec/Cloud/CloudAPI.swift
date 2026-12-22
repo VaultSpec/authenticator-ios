@@ -1,15 +1,21 @@
 import Foundation
+import VaultSpecAccount
 
 /// Client for the VaultSpec Cloud API (the same service the Android app uses).
 ///
 /// Sign-in is two steps: the account password triggers an emailed six-digit code, and the
 /// password plus that code returns a short-lived access token and a single-use refresh token.
 /// The session is kept in the Keychain on this device only.
+///
+/// Version 2 accounts (a username, OPAQUE sign-in, keys made on the device) go through the vaultspec-account
+/// library instead: the password never leaves the device and no emailed code is needed.
 actor CloudAPI {
     nonisolated struct Session: Codable, Sendable {
         var email: String
         var accessToken: String
         var refreshToken: String
+        /// A version 2 account: its password is proved with OPAQUE, never sent. Missing in sessions saved before.
+        var v2: Bool? = nil
     }
 
     nonisolated struct BackupMeta: Codable, Sendable {
@@ -47,6 +53,8 @@ actor CloudAPI {
 
     private let baseURL: URL
     private let urlSession: URLSession
+    private let accounts: AccountClient
+    private var v2Available: Bool?
     private(set) var session: Session?
 
     init(baseURL: URL = CloudAPI.baseURL) {
@@ -54,6 +62,7 @@ actor CloudAPI {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 20
         urlSession = URLSession(configuration: configuration)
+        accounts = AccountClient(baseURL: baseURL, app: Self.app, device: Self.device, session: urlSession)
         session = Keychain.read(.cloudSession).flatMap { try? JSONDecoder().decode(Session.self, from: $0) }
     }
 
@@ -68,6 +77,13 @@ actor CloudAPI {
 
     /// Tells Cloud which app is signing in.
     private static let app = "authenticator"
+    private static var device: String {
+        #if targetEnvironment(macCatalyst)
+        "mac"
+        #else
+        "ios"
+        #endif
+    }
 
     /// Sign-in step 1: checks the password and emails a code. Authenticator always signs in with an
     /// emailed code, even with two-step sign-in on: the authenticator codes may live in this very
@@ -110,8 +126,103 @@ actor CloudAPI {
 
     /// Deletes the account and every backup in it.
     func deleteAccount(password: String) async throws {
-        _ = try await authorized("DELETE", "/v1/account", body: ["password": password])
+        if session?.v2 == true {
+            // Version 2: a fresh OPAQUE check stands in for the password, which never leaves this device
+            _ = try await authorized("GET", "/v2/account")          // refreshes the access token if it expired
+            guard let current = session else { throw Failure.signedOut }
+            let token = try await v2 { try await self.accounts.reauth(session: AccountSession(accessToken: current.accessToken, refreshToken: ""), password: password) }
+            _ = try await authorized("DELETE", "/v2/account", body: ["reauthToken": token])
+        } else {
+            _ = try await authorized("DELETE", "/v1/account", body: ["password": password])
+        }
         store(nil)
+    }
+
+    // MARK: Version 2 accounts (spec/account.md in vaultspec-account)
+
+    /// Whether Cloud has version 2 accounts on (then new accounts take a username). Checked once.
+    func accountsV2() async -> Bool {
+        if let v2Available { return v2Available }
+        let on = await accounts.available()
+        v2Available = on
+        return on
+    }
+
+    func checkName(_ name: String) async throws -> NameStatus {
+        try await v2 { try await self.accounts.checkName(name) }
+    }
+
+    /// Signs in with OPAQUE. False when the name is an outside email with no version 2 account: use [requestCode].
+    func signInV2(name: String, password: String) async throws -> Bool {
+        switch try await v2({ try await self.accounts.signIn(name: name, password: password) }) {
+        case .signedIn(let signedIn):
+            adopt(signedIn)
+            return true
+        case .failed(let legacy):
+            if legacy { return false }
+            throw Failure(code: "invalid_credentials", message: "Wrong username or password.")
+        case .twoFactorRequired:
+            // Cloud never asks Authenticator for a two-step code: the codes may live in this app
+            throw Failure(code: "bad_response", message: "VaultSpec Cloud asked for a code this app can't give.")
+        }
+    }
+
+    /// A version 2 account: signs in and returns its recovery key, to show once.
+    func createAccount(name: String, domain: String, password: String) async throws -> String {
+        let made = try await v2 { try await self.accounts.signUp(name: name, domain: domain, password: password) }
+        adopt(made.signedIn)
+        return made.recoveryKey
+    }
+
+    /// After the emailed-code sign-in of an older account: moves it to version 2 with the password just checked.
+    /// Returns its new recovery key, to show once, or nil when Cloud doesn't have version 2 on.
+    func upgradeIfAvailable(password: String) async throws -> String? {
+        guard await accountsV2(), var current = session else { return nil }
+        let tokens = AccountSession(accessToken: current.accessToken, refreshToken: current.refreshToken)
+        let up = try await v2 { try await self.accounts.upgrade(session: tokens, password: password) }
+        current.v2 = true
+        if let main = up.account.mainAddress { current.email = main }
+        store(current)
+        return up.recoveryKey
+    }
+
+    /// Forgot the password (version 2): the recovery key. With a confirmed recovery address the first call emails a code.
+    func startRecovery(name: String, recoveryKey: String, code: String?) async throws -> RecoveryStart {
+        try await v2 { try await self.accounts.startRecovery(name: name, recoveryKey: recoveryKey, code: code) }
+    }
+
+    /// A new password after [startRecovery]. Every device is signed out; this one comes back signed in.
+    func finishRecovery(_ verified: RecoveryVerified, newPassword: String) async throws {
+        adopt(try await v2 { try await self.accounts.finishRecovery(verified, newPassword: newPassword) })
+    }
+
+    private func adopt(_ signedIn: SignedIn) {
+        store(Session(
+            email: signedIn.account.mainAddress ?? signedIn.account.username ?? "",
+            accessToken: signedIn.session.accessToken,
+            refreshToken: signedIn.session.refreshToken,
+            v2: true
+        ))
+    }
+
+    /// Runs an account library call with this client's errors.
+    private func v2<T: Sendable>(_ work: @Sendable () async throws -> T) async throws -> T {
+        do {
+            return try await work()
+        } catch let error as AccountClientError {
+            switch error {
+            case .server(_, let code, let message): throw Failure(code: code, message: message)
+            case .offline: throw Failure.offline
+            case .unexpected: throw Failure(code: "bad_response", message: "VaultSpec Cloud sent a response this version can't read.")
+            }
+        } catch let error as AccountError {
+            switch error {
+            case .WrongPassword: throw Failure(code: "invalid_credentials", message: "Incorrect account password.")
+            case .BadRecoveryKey: throw Failure(code: "recovery_key_invalid", message: "That isn't a recovery key. Check it and try again.")
+            case .WrongKey: throw Failure(code: "recovery_failed", message: "That recovery key doesn't match this account.")
+            case .Invalid: throw Failure(code: "bad_response", message: "VaultSpec Cloud sent a response this version can't read.")
+            }
+        }
     }
 
     // MARK: Backups
@@ -251,7 +362,7 @@ actor CloudAPI {
         struct Response: Decodable { let accessToken: String; let refreshToken: String }
         do {
             let response = try decode(Response.self, try await send("POST", "/v1/auth/refresh", body: ["refreshToken": stale.refreshToken]))
-            let session = Session(email: stale.email, accessToken: response.accessToken, refreshToken: response.refreshToken)
+            let session = Session(email: stale.email, accessToken: response.accessToken, refreshToken: response.refreshToken, v2: stale.v2)
             store(session)
             return session
         } catch let failure as Failure where failure.code == "unauthorized" {
