@@ -24,9 +24,9 @@ struct SetupView: View {
                 VStack(spacing: 14) {
                     LogoMark().frame(width: 76, height: 76)
                     Text("Create Your Vault")
-                        .font(.largeTitle.weight(.bold))
+                        .font(.plex(.largeTitle, .bold))
                     Text("Your vault password encrypts every code on this device. It is never stored or sent anywhere.")
-                        .font(.callout)
+                        .font(.plex(.callout))
                         .foregroundStyle(.secondary)
                 }
                 .multilineTextAlignment(.center)
@@ -36,7 +36,7 @@ struct SetupView: View {
                     fields
 
                     if let error {
-                        Text(error).font(.footnote).foregroundStyle(.red)
+                        Text(error).font(.plex(.footnote)).foregroundStyle(.red)
                     }
 
                     Button(action: create) {
@@ -52,7 +52,7 @@ struct SetupView: View {
                     .disabled(working)
 
                     Text("At least \(VaultStore.minimumPasswordLength) characters. If you forget it, the vault cannot be recovered.")
-                        .font(.footnote)
+                        .font(.plex(.footnote))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
 

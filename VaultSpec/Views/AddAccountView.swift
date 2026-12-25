@@ -32,7 +32,7 @@ struct AddAccountView: View {
                                 Image(systemName: "qrcode.viewfinder")
                                 Text("Scan QR Code")
                             }
-                            .font(.headline)
+                            .font(.plex(.headline, .semibold))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
@@ -61,7 +61,7 @@ struct AddAccountView: View {
                     TextField("Setup key", text: $secret)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
-                        .font(.body.monospaced())
+                        .font(.plexMono(.body))
                 }
 
                 Section {
@@ -144,7 +144,7 @@ struct AddAccountView: View {
                             Text(name)
                         }
                             .fixedSize()
-                            .font(.subheadline.weight(selected ? .semibold : .medium))
+                            .font(.plex(.subheadline, selected ? .semibold : .medium))
                             .padding(.horizontal, 16)
                             .padding(.vertical, 9)
                             .foregroundStyle(selected ? .white : .primary)
@@ -162,7 +162,7 @@ struct AddAccountView: View {
                         Image(systemName: "plus").font(.caption.weight(.bold))
                         Text("New")
                     }
-                    .font(.subheadline.weight(.semibold))
+                    .font(.plex(.subheadline, .semibold))
                     .fixedSize()
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)

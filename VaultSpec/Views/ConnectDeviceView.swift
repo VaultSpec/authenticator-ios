@@ -270,7 +270,7 @@ struct ShowPairingCodeView: View {
                     default: orbStep
                     }
                     if let error {
-                        Text(error).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center)
+                        Text(error).font(.plex(.footnote)).foregroundStyle(.red).multilineTextAlignment(.center)
                     }
                 }
                 .padding(24)
@@ -316,7 +316,7 @@ struct ShowPairingCodeView: View {
                 .font(.system(size: 44, weight: .medium))
                 .foregroundStyle(.tint)
             Text("Enter your vault password to create a code for your new device.")
-                .font(.callout)
+                .font(.plex(.callout))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             SecureField("Vault password", text: $password)
@@ -363,14 +363,14 @@ struct ShowPairingCodeView: View {
             .frame(width: 330, height: 330)
 
             VStack(spacing: 8) {
-                Text(title).font(.title2.weight(.bold))
+                Text(title).font(.plex(.title2, .bold))
                 Text(message)
-                    .font(.callout)
+                    .font(.plex(.callout))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 if case .showing(_, _, let expires) = stage {
                     Text(timerInterval: Date.now...expires, countsDown: true)
-                        .font(.footnote.monospacedDigit())
+                        .font(.plex(.footnote).monospacedDigit())
                         .foregroundStyle(.tertiary)
                 }
             }
@@ -549,15 +549,15 @@ struct ScanToConnectView: View {
 
                 VStack(spacing: 8) {
                     Spacer()
-                    Text("Hold Your Other Device Here").font(.title2.weight(.bold))
+                    Text("Hold Your Other Device Here").font(.plex(.title2, .bold))
                     Text(cameraAllowed
                         ? "On your other device, open Settings → Connect a Device. Then center the cloud it shows in the circle."
                         : "Scanning needs the camera. Allow camera access for VaultSpec in Settings.")
-                        .font(.callout)
+                        .font(.plex(.callout))
                         .foregroundStyle(.white.opacity(0.75))
                         .multilineTextAlignment(.center)
                     if let error {
-                        Text(error).font(.footnote.weight(.semibold)).foregroundStyle(.red).multilineTextAlignment(.center)
+                        Text(error).font(.plex(.footnote, .semibold)).foregroundStyle(.red).multilineTextAlignment(.center)
                     }
                 }
                 .foregroundStyle(.white)
@@ -588,11 +588,11 @@ struct ScanToConnectView: View {
                 .frame(width: 240, height: 240)
 
                 VStack(spacing: 8) {
-                    Text(stage == .password ? "Connected" : "Connecting…").font(.title2.weight(.bold))
+                    Text(stage == .password ? "Connected" : "Connecting…").font(.plex(.title2, .bold))
                     Text(stage == .password
                         ? "Enter the vault password from your other device. It becomes this device's vault password."
                         : "Getting your vault from your other device.")
-                        .font(.callout)
+                        .font(.plex(.callout))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
@@ -613,7 +613,7 @@ struct ScanToConnectView: View {
                             .glassEffect(.regular, in: .rect(cornerRadius: 24))
                         }
                         if let error {
-                            Text(error).font(.footnote).foregroundStyle(.red)
+                            Text(error).font(.plex(.footnote)).foregroundStyle(.red)
                         }
                         Button(action: unlock) {
                             Group { if working { ProgressView() } else { Text("Open Vault").fontWeight(.semibold) } }

@@ -20,11 +20,11 @@ struct LockView: View {
                 VStack(spacing: 14) {
                     LogoMark().frame(width: 88, height: 88)
                     Text("Welcome Back")
-                        .font(.largeTitle.weight(.bold))
+                        .font(.plex(.largeTitle, .bold))
                     Text(reminderDue
                         ? "Enter your vault password. For your security, VaultSpec asks for it every \(settings.passwordReminderDays) days."
                         : "Unlock your vault to see your codes.")
-                        .font(.callout)
+                        .font(.plex(.callout))
                         .foregroundStyle(.secondary)
                 }
                 .multilineTextAlignment(.center)
@@ -33,7 +33,7 @@ struct LockView: View {
                 VStack(spacing: 20) {
                     unlockForm
                     if let error {
-                        Text(error).font(.footnote).foregroundStyle(.red)
+                        Text(error).font(.plex(.footnote)).foregroundStyle(.red)
                     }
                 }
                 .frame(maxWidth: .infinity)

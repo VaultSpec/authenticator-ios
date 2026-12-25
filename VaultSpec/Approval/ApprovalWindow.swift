@@ -22,6 +22,7 @@ struct ApprovalPresenter: UIViewRepresentable {
                     // A new request starts afresh, without the last one's outcome
                     .id(pending.id)
                     .environment(cloud)
+                    .font(.plex(.body))
                     .preferredColorScheme(colorScheme)
             )
         })

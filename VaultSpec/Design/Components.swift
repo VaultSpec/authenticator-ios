@@ -53,7 +53,7 @@ struct ServiceMonogram: View {
             )
             .overlay {
                 Text(String(name.prefix(1)).uppercased())
-                    .font(.system(size: size * 0.46, weight: .semibold, design: .rounded))
+                    .font(.plex(size: size * 0.46, .semibold))
                     .foregroundStyle(.white)
             }
             .frame(width: size, height: size)
@@ -91,7 +91,7 @@ struct CountdownRing: View {
                 .rotationEffect(.degrees(-90))
                 .animation(.linear(duration: 1), value: remaining)
             Text("\(remaining)")
-                .font(.system(size: size * 0.32, weight: .semibold, design: .rounded))
+                .font(.plex(size: size * 0.32, .semibold))
                 .monospacedDigit()
                 .foregroundStyle(tint)
                 .contentTransition(.numericText(countsDown: true))
@@ -108,7 +108,7 @@ struct Toast: View {
 
     var body: some View {
         Label(message, systemImage: symbol)
-            .font(.subheadline.weight(.semibold))
+            .font(.plex(.subheadline, .semibold))
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
             .glassEffect(.regular, in: .capsule)

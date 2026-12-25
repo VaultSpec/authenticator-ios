@@ -11,6 +11,7 @@ struct VaultSpecApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .font(.plex(.body))
                 .environment(vault)
                 .environment(cloud)
                 .environment(settings)
@@ -156,6 +157,7 @@ struct RootView: View {
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = PushRelay.shared
+        PassFont.styleUIKitControls()
         return true
     }
 
