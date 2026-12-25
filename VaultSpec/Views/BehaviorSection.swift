@@ -34,7 +34,7 @@ struct BehaviorSection: View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                Text(subtitle).font(.footnote).foregroundStyle(.secondary)
+                Text(subtitle).font(.plex(.footnote)).foregroundStyle(.secondary)
             }
         } icon: {
             Image(systemName: symbol)

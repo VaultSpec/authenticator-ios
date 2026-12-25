@@ -29,7 +29,7 @@ struct ScannerView: View {
 
             HStack {
                 Text("Point at the QR code")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.plex(.subheadline, .semibold))
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
                     .glassEffect(.regular, in: .capsule)

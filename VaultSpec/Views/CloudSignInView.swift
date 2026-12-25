@@ -151,7 +151,7 @@ struct CloudSignInView: View {
             TextField("6-digit code", text: $code)
                 .textContentType(.oneTimeCode)
                 .keyboardType(.numberPad)
-                .font(.title2.monospacedDigit())
+                .font(.plexMono(.title2))
                 .focused($focused, equals: .code)
                 .onChange(of: code) { _, value in
                     code = String(value.filter(\.isNumber).prefix(6))
@@ -186,7 +186,7 @@ struct CloudSignInView: View {
             TextField("6-digit code", text: $resetCode)
                 .textContentType(.oneTimeCode)
                 .keyboardType(.numberPad)
-                .font(.title2.monospacedDigit())
+                .font(.plexMono(.title2))
                 .focused($focused, equals: .resetCode)
                 .onChange(of: resetCode) { _, value in resetCode = String(value.filter(\.isNumber).prefix(6)) }
             SecureField("New account password", text: $newPassword)
@@ -228,7 +228,7 @@ struct CloudSignInView: View {
             TextField("Recovery key", text: $recoveryKeyInput, axis: .vertical)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
-                .font(.body.monospaced())
+                .font(.plexMono(.body))
                 .focused($focused, equals: .recoveryKey)
             if recoveryCodeSent {
                 TextField("Code from your recovery email", text: $resetCode)
@@ -272,7 +272,7 @@ struct CloudSignInView: View {
         let key = recoveryKey ?? ""
         Section {
             Text(key)
-                .font(.title3.monospaced())
+                .font(.plexMono(.title3))
                 .textSelection(.enabled)
                 .padding(.vertical, 4)
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = key }

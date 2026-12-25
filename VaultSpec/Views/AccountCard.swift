@@ -27,11 +27,11 @@ struct AccountCard: View {
                     ServiceMonogram(name: account.title)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(account.title)
-                            .font(.headline)
+                            .font(.plex(.headline, .semibold))
                             .lineLimit(1)
                         if !account.name.isEmpty, !account.issuer.isEmpty {
                             Text(account.name)
-                                .font(.subheadline)
+                                .font(.plex(.subheadline))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
@@ -98,7 +98,7 @@ private struct CodeText: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 40, weight: .semibold, design: .rounded))
+            .font(.plexMono(size: 40, .bold))
             .monospacedDigit()
             .foregroundStyle(isRevealed ? .primary : .secondary)
             .contentTransition(.numericText())

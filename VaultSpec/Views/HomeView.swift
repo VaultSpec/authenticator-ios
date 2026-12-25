@@ -139,7 +139,7 @@ struct HomeView: View {
                             withAnimation(.smooth) { category = name }
                         } label: {
                             Text(name)
-                                .font(.subheadline.weight(selected ? .semibold : .medium))
+                                .font(.plex(.subheadline, selected ? .semibold : .medium))
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 9)
                                 .foregroundStyle(selected ? .white : .primary)
@@ -199,9 +199,9 @@ private struct EmptyVault: View {
                 .font(.system(size: 44, weight: .medium))
                 .foregroundStyle(.tint)
             Text(isFiltering ? "No Matches" : "No Accounts Yet")
-                .font(.title2.weight(.bold))
+                .font(.plex(.title2, .bold))
             Text(isFiltering ? "Try a different search or category." : "Scan a QR code or enter a setup key to start generating codes.")
-                .font(.callout)
+                .font(.plex(.callout))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             if !isFiltering {

@@ -43,7 +43,7 @@ struct ApproveSignInView: View {
             ForEach(request.choices, id: \.self) { number in
                 Button { answer(number) } label: {
                     Text("\(number)")
-                        .font(.system(size: 40, weight: .semibold, design: .rounded).monospacedDigit())
+                        .font(.plexMono(size: 40, .bold))
                         .frame(maxWidth: .infinity, minHeight: 96)
                 }
                 .buttonStyle(.glass)
@@ -52,10 +52,10 @@ struct ApproveSignInView: View {
             }
         }
         Text("Expires in \(secondsLeft / 60):\(String(format: "%02d", secondsLeft % 60))")
-            .font(.callout.monospacedDigit())
+            .font(.plex(.callout).monospacedDigit())
             .foregroundStyle(.secondary)
         if let error {
-            Text(error).font(.callout).foregroundStyle(.red).multilineTextAlignment(.center)
+            Text(error).font(.plex(.callout)).foregroundStyle(.red).multilineTextAlignment(.center)
         }
         Button(role: .destructive) { answer(nil) } label: {
             Group {
@@ -90,8 +90,8 @@ struct ApproveSignInView: View {
     private func message(symbol: String, tint: Color, title: String, text: String) -> some View {
         VStack(spacing: 10) {
             Image(systemName: symbol).font(.system(size: 52, weight: .medium)).foregroundStyle(tint)
-            Text(title).font(.title.weight(.bold)).multilineTextAlignment(.center)
-            Text(text).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(title).font(.plex(.title, .bold)).multilineTextAlignment(.center)
+            Text(text).font(.plex(.callout)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
